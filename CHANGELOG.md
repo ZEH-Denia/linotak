@@ -4,6 +4,7 @@
 
 Added:
 
+- [New UI for filtering with a combination of tags](doc/posts/2026-12-21-tag-select.md)
 - [Add URL validation when fetching linked pages to mitigate SSRF risks.](doc/posts/2026-09-26-ssrf.md)
 - Added `doc` directory to contain a build log.
 - Use encoding specified in meta tag of HTML document when server does not
