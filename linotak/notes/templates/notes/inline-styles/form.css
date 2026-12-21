@@ -1,4 +1,3 @@
-
 body {
     display: grid;
     grid-template-rows: 1fr auto;
@@ -6,7 +5,7 @@ body {
 
 @media (min-width: 640px) {
     main {
-        margin:  auto;
+        margin: auto;
         width: 620px;
     }
 }
@@ -63,17 +62,19 @@ textarea {
 }
 
 .form-action {
-    box-sizing: border-box;  /* Cannot unset this on some browsers */
+    box-sizing: border-box;
+    /* Cannot unset this on some browsers */
     padding: 0.4em 10px;
 
     font-size: 1rem;
-    line-height: normal;  /* Cannot unset this on some browsers */
+    line-height: normal;
+    /* Cannot unset this on some browsers */
     border-width: 1px;
     border-style: outset;
 }
 
-.form-action + .form-action,
-.form-action + .link {
+.form-action+.form-action,
+.form-action+.link {
     margin-left: 10px;
 }
 
@@ -89,4 +90,73 @@ textarea {
 
 .errorlist li::before {
     content: "❌ ";
+}
+
+
+.filter-dlg {
+
+    form {
+        display: grid;
+        grid-template-rows: auto auto auto fit-content(1fr) auto auto auto fit-content(1fr) auto auto;
+        grid-template-columns: minmax(12em, 24em) minmax(12em, 24em);
+        column-gap: 1em;
+        padding: 0 1rem 1lh;
+    }
+
+    h2 {
+        grid-column: 1 / -1;
+    }
+
+    .two-lists {
+        margin: 0;
+        padding: 0;
+
+        grid-row: span 4;
+        grid-column: 1 / -1;
+
+        display: grid;
+        grid-template-rows: subgrid;
+        grid-template-columns: subgrid;
+
+        h3 {
+            grid-column: 1 / -1;
+        }
+
+        label {
+            grid-row: 2;
+        }
+
+        ul {
+            grid-row: 3;
+            margin: 0;
+            padding: 0;
+            overflow: auto;
+        }
+
+        li {
+            display: block;
+            margin: 0.25lh 0;
+        }
+
+        p.filter-hint {
+            grid-column: 1 / -1;
+            grid-row: 4;
+            margin: 0.5lh 0;
+        }
+    }
+
+    input[type=checkbox] {
+        font-size: inherit;
+        width: 1em;
+        height: 1em;
+    }
+
+    .btns {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-flow: row nowrap;
+        justify-content: space-between;
+        align-items: baseline;
+        padding-top: 1lh;
+    }
 }

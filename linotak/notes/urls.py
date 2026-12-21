@@ -16,6 +16,11 @@ thing_or_list = [
         views.LocatorImageUpdateView.as_view(),
         name="locator_image",
     ),
+    path(
+        "filter",
+        views.FilterEditView.as_view(),
+        name="filter",
+    ),
 ]
 
 series_paged = [

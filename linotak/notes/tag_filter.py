@@ -2,6 +2,9 @@
 
 import re
 
+from django.db.models import QuerySet
+from django.db.models.aggregates import Count
+
 _camel_word_re = re.compile(r"(.)([A-Z][a-z])")
 _camel_prefix_re = re.compile(r"([a-z]+)([A-Z0-9])")
 _whitespace_re = re.compile(r"\s+")
@@ -98,6 +101,30 @@ class TagFilter:
         for t in sorted(self.excluded):
             queryset = queryset.exclude(**{selector: t})
         return queryset
+
+    def narrowings(self, tags: QuerySet, notes: QuerySet) -> QuerySet:
+        """Find tags that will narrow the set of filtered pages.
+
+        The tags listed are those that are present on notes satisfying this filter,
+        that are not already mentioned on this filter. It follows that adding them
+        to either argument of the filter would produce a narrower (or eqyual) filter.
+
+        Arguments --
+            tags -- queryset for the universe of tags (might be filtered by prefix)
+            notes -- queryset for the universe of occurreces of tags
+
+        Returns --
+            the tags filtered down to those which have occurences satisfying this
+            tag filter, meaning adding one of these tags to the filter will produce
+            a filter matching a subset.
+        """
+        tags = tags.filter(occurrence__in=self.apply(notes))
+        if self.included:
+            tags = tags.exclude(name__in=self.included)
+        if self.excluded:
+            tags = tags.exclude(name__in=self.excluded)
+        tags = tags.annotate(Count("occurrence"))
+        return tags.order_by("-occurrence__count", "name")
 
     def included_sorted(self):
         """For templates."""

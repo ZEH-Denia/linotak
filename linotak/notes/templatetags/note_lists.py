@@ -21,6 +21,7 @@ def note_list_url(
     """Like url tag except specialized for links to note lists.
 
     Arguments --
+        view -- identifies a view in urls.py
         series -- Series instance
         tag_filter -- TagFilter instance
         drafts -- boolean
@@ -34,7 +35,7 @@ def note_list_url(
     if series is None:
         series = context_series
     kwargs = {}
-    if view and view not in ("list", "feed"):
+    if view and view not in ("list", "feed", "filter"):
         path = reverse("notes:%s" % view, kwargs=kwargs)
     else:
         if tag_filter is None:

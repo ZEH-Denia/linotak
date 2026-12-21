@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 
 from django.test import TestCase
 
+from linotak.notes.models import Note, Tag
+
 from ..tag_filter import TagFilter, camel_from_words, canonicalize_tag_name, wordify
 from ..templatetags.tag_filters import (
     with_excluded,
@@ -11,7 +13,7 @@ from ..templatetags.tag_filters import (
     without_excluded,
     without_included,
 )
-from .factories import TagFactory
+from .factories import NoteFactory, SeriesFactory, TagFactory
 
 
 class TestCanonicalizeTagName(TestCase):
@@ -152,3 +154,31 @@ class TestTagFiltersWithIncluded(TestCase):
         result = without_excluded(TagFilter(["foo"], ["quux", "quux2"]), "quux")
 
         self.assertEqual(result, TagFilter(["foo"], ["quux2"]))
+
+
+class TestTagFilterNarrowings(TestCase):
+    def test_finds_tags_occurring_in_filtered_pages(self):
+        # Given some notes …
+        series = SeriesFactory.create()
+        NoteFactory.create(series=series, tags=["ape"])
+        NoteFactory.create(series=series, tags=["bee"])
+        NoteFactory.create(series=series, tags=["bee", "cat"])
+        # And three of them are tagged APE + BEE …
+        NoteFactory.create(series=series, tags=["ape", "bee"])
+        NoteFactory.create(series=series, tags=["ape", "bee"])
+        NoteFactory.create(series=series, tags=["ape", "bee", "eel"])
+        # But some are also tagged DOG as well …
+        ape_bee = NoteFactory.create(series=series, tags=["ape", "bee", "cat", "dog"])
+        # And we are filtered to pages tagged APE but not DOG …
+        tag_filter = TagFilter.parse("ape-dog")
+
+        # When we calculate narrowings …
+        result = tag_filter.narrowings(Tag.objects, Note.objects)
+
+        # Then the results includes BEE and not EEL.
+        self.assertCountEqual(
+            result, [Tag.objects.get_tag("bee"), Tag.objects.get_tag("eel")]
+        )
+        # And their counts reflect the number of matches.
+        self.assertEqual(result[0].occurrence__count, 3)
+        self.assertEqual(result[1].occurrence__count, 1)

@@ -5,10 +5,11 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from django.test import Client, TestCase, override_settings
+from django.urls import reverse
 from django.utils.timezone import now
 
 from ...images.models import Image, Representation
-from ..models import Locator, LocatorImage
+from ..models import Locator, LocatorImage, Tag
 from ..tag_filter import TagFilter
 from ..views import Link, NoteDetailView, NoteListView
 from .factories import LocatorFactory, NoteFactory, PersonFactory, SeriesFactory
@@ -117,12 +118,21 @@ class TestNoteListView(TestCase):
 
         r = self.client.get("/tagged/foo+bar/", HTTP_HOST="alpha.example.com")
 
+        # Then the list comprises the notes with matching tags.
         self.assertEqual(list(r.context["object_list"]), [note3, note1])
+        # And includes information about tagging.
         self.assertEqual(r.context["tag_filter"], TagFilter(["foo", "bar"]))
+        self.assertCountEqual(
+            r.context["narrowings"](),
+            [Tag.objects.get_tag("baz"), Tag.objects.get_tag("qux")],
+        )
+        # And the links for the page include the tag filter.
         self.assertIn(
             Link("alternate", "/tagged/bar+foo/atom/", "application/atom+xml"),
             r.context["links"](),
         )
+
+    # TODO https://docs.djangoproject.com/en/6.1/ref/models/querysets/#regex
 
     def test_includes_tags_in_atom_link(self):
         SeriesFactory.create(name="alpha")
@@ -142,6 +152,30 @@ class TestNoteListView(TestCase):
         r = self.client.get("/drafts/", HTTP_HOST="bar.example.com")
 
         self.assertNotIn("alternate", {x.rel for x in r.context["links"]()})
+
+    def test_overrides_filter_from_query_string(self):
+        # http://pdc.cobweb.local:8004/tagged/malenude/drafts/?included=malenude&included=sergeysovkov&excluded=richardgere
+        series = SeriesFactory.create(name="alpha")
+        note1 = NoteFactory.create(
+            series=series, tags=["foo", "bar", "baz"], published=now()
+        )
+        NoteFactory.create(series=series, tags=["bar", "baz"], published=now())
+        note3 = NoteFactory.create(
+            series=series, tags=["qux", "foo", "bar"], published=now()
+        )
+
+        r = self.client.get(
+            "/tagged/baz/?include=foo&include=bar", HTTP_HOST="alpha.example.com"
+        )
+
+        # Then redirects to the corresponding filtered index page.
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(
+            r.headers["Location"],
+            reverse(
+                "notes:list", kwargs={"tags": "bar+foo", "page": 1, "drafts": False}
+            ),
+        )
 
     def given_logged_in_as(self, person):
         self.client.login(username=person.login.username, password="secret")
@@ -461,7 +495,7 @@ class TestLocatorImageUpdateView(TestCase):
 
 
 @override_settings(NOTES_DOMAIN="example.com", ALLOWED_HOSTS=[".example.com"])
-class TestNotCreateFormView(TestCase):
+class TestNoteCreateFormView(TestCase):
     def test_supplies_image(self):
         author = PersonFactory.create()
         self.given_logged_in_as(author)

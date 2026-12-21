@@ -1,5 +1,8 @@
 :root {
-    --paper: #fefff5; /* #fff5fe;  rgba(187, 0, 170, 0.03); */
+    color-scheme: light dark;
+
+    --paper: #fefff5;
+    /* #fff5fe;  rgba(187, 0, 170, 0.03); */
     --ink: rgba(0, 0, 0, 0.85);
     --muted: rgba(0, 0, 0, 0.6);
     --faint: rgba(0, 0, 0, 0.3);
@@ -53,4 +56,3 @@
     color: var(--ink);
     background-color: var(--paper);
 }
-

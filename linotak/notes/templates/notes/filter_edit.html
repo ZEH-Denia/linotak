@@ -1,0 +1,63 @@
+{% extends 'notes/base.html' %}
+{% load i18n %}
+{% load static %}
+{% load tag_filters %}
+{% load note_lists %}
+
+{% block title %}{{ series.title }}{% endblock %}
+
+{% block styles %}
+        <style>
+            {% include 'notes/inline-styles/base.css' %}
+            {% include 'notes/inline-styles/form.css' %}
+        </style>
+{% endblock %}
+
+{% block content %}
+        <main class="filter-dlg dlg">
+            <form action="{% note_list_url page=1 %}" style="view-transition-name: filter-edit">
+                <input type="hidden" name="mode" value="replace">
+                {% if tag_filter %}
+                <div class="two-lists">
+                    <h3>Current filter</h3>
+                    <label for="included">{% translate 'Included' %}</label>
+                    <ul>
+                        {% for tag_name in tag_filter.included_sorted %}
+                        <li><label><input type="checkbox" name=include checked value="{{tag_name}}"{% if forloop.first %} id="included"{% endif %}> {{tag_name}}</label></li>
+                        {% endfor %}
+                    </ul>
+                    <label for="excluded">{% translate 'Excluded' %}</label>
+                    <ul>
+                        {% for tag_name in tag_filter.excluded_sorted %}
+                        <li><label><input type="checkbox" name=exclude checked value="{{tag_name}}"{% if forloop.first %} id="excluded"{% endif %}> {{tag_name}}</label></li>
+                        {% endfor %}
+                    </ul>
+                    <p class="filter-hint">{% translate 'Remove tags to widen the filter.' %}</p>
+                </div>
+                {% endif %}
+                {% if narrowings %}
+                <div class="two-lists">
+                    <h3>{% translate 'Narrowings' %}</h3>
+                    <label for="include">{% translate 'Include' %}</label>
+                    <ul>
+                        {% for narrowing in narrowings %}
+                        <li><label><input type="checkbox" name=include value="{{narrowing.name}}"{% if forloop.first %} id="include"{% endif %}> {{narrowing.label}} ({{narrowing.occurrence__count}})</label></li>
+                        {% endfor %}
+                    </ul>
+                    <label for="include">{% translate 'Exclude' %}</label>
+                    <ul>
+                        {% for narrowing in narrowings %}
+                        <li><label><input type="checkbox" name=exclude value="{{narrowing.name}}"{% if forloop.first %} id="exclude"{% endif %}> {{narrowing.label}}</label></li>
+                        {% endfor %}
+                    </ul>
+                    <p class="filter-hint">{% translate 'Add tags to narrow the filter.' %}</p>
+                </div>
+                {% endif %}
+                <div class="btns">
+                    <a  href="{% note_list_url %}">{% translate 'Cancel' context 'button' %}</a>
+                    <button class="form-action">{% translate 'Change filter' context 'button'  %}</button>
+                </div>
+            </form>
+        </main>
+
+{% endblock %}

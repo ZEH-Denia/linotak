@@ -45,6 +45,29 @@ echo deprecated_features.permit.transient_nonexcl_queues = true >> /opt/homebrew
 
 Followed by restarting RabbitMQ server and Celery.
 
+## Finding the configuration file on Debian 13 Trixie
+
+Where is the RabbitMQ configuration file. O was l;ooking for `/etc/rabbitmq/rabbitmq.confg` and
+the directory was empty.
+
+There is no Systemd unit for RabbitMQ; instead it has an old-timey init file in
+`/etc/init.d`.
+
+This does noit name a file.
+
+Perhaops the configuration is empty by default?
+
+There is a command `rabbitmq-diagnostics`. Perhaps thast has a way of telling me where the config is? No.
+
+Let’s assume the file is missing and we can create it and it will be discoverd
+when we do.
+
+```sh
+echo deprecated_features.permit.transient_nonexcl_queues = true >> /etc/rabbitmq/rabbitmq.conf
+```
+
+
+
 ## Fix
 
 There is a fix to avoid using the deprecated feature in Celery 5.7.0 (at the time

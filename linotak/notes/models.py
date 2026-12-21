@@ -350,7 +350,7 @@ def icon_representations(image, sizes):
 class TagManager(models.Manager):
     """Manager for Tag instances."""
 
-    def get_tag(self, proto_name):
+    def get_tag(self, proto_name: str) -> Tag:
         name = canonicalize_tag_name(proto_name)
         result, is_new = self.get_or_create(
             name=name, defaults={"label": wordify(proto_name)}

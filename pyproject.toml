@@ -4,6 +4,7 @@ name = "linotak"
 version = "0.3.2-dev"
 description = "Link Note Taker (a microblog app that emphasizes short notes linking to other sites)."
 license = "MIT"
+license-files = ["LICENCE.txt"]
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Damian Cugley", email = "pdc@alleged.org.uk" }]
@@ -32,8 +33,7 @@ build-backend = "poetry.core.masonry.api"
 python = ">=3.10,<4.0"
 
 [tool.poetry.group.dev.dependencies]
-tblib = "^1.7.0"
-factory-boy = "^3.2.1"
+licfactory-boy = "^3.2.1"
 flake8 = "^7.4.1"
 black = "^26.5.1"
 isort = "^9.0.1"

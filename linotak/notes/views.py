@@ -1,5 +1,7 @@
 """Views for notes."""
 
+from functools import partial
+
 from django.contrib import messages
 from django.contrib.auth.mixins import AccessMixin, LoginRequiredMixin
 from django.db.models import F, Prefetch
@@ -9,12 +11,12 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.translation import ngettext
-from django.views.generic import DetailView, FormView, ListView
+from django.views.generic import DetailView, FormView, ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
 from ..images.models import Image
 from .forms import LocatorImageFormSet, NoteForm
-from .models import Locator, LocatorImage, Note, Person, Series
+from .models import Locator, LocatorImage, Note, Person, Series, Tag
 from .tag_filter import TagFilter
 from .templatetags.note_lists import note_list_url
 
@@ -97,7 +99,13 @@ class TaggedMixin:
     def get_context_data(self, **kwargs):
         """Add the series to the context."""
         context = super().get_context_data(**kwargs)
-        context["tag_filter"] = self.tag_filter
+        if self.tag_filter is not None:
+            context["tag_filter"] = self.tag_filter
+            context["narrowings"] = partial(
+                self.tag_filter.narrowings,
+                Tag.objects,
+                Note.objects,
+            )
         return context
 
 
@@ -150,7 +158,7 @@ class LinksMixin:
         we want to avoid mutual recursion!
         """
         context = super().get_context_data(**kwargs)
-        context["links"] = lambda: self.get_links()
+        context["links"] = self.get_links
         return context
 
 
@@ -207,6 +215,25 @@ class NoteListView(
             )
 
         return context
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.method == "GET" and request.GET:
+            tag_filter = TagFilter(
+                request.GET.getlist("include"), request.GET.getlist("exclude")
+            )
+            drafts = kwargs.get("drafts", False)
+            url = reverse(
+                "notes:list",
+                kwargs={"tags": tag_filter.unparse(), "page": 1, "drafts": drafts},
+            )
+            return HttpResponseRedirect(url)
+        return super().dispatch(request, *args, **kwargs)
+
+
+class FilterEditView(
+    LoginRequiredIfDraftMixin, TaggedMixin, NotesMixin, LinksMixin, TemplateView
+):
+    template_name = "notes/filter_edit.html"
 
 
 class NoteDetailView(LoginRequiredIfDraftMixin, NotesMixin, LinksMixin, DetailView):
