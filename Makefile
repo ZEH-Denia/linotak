@@ -20,6 +20,6 @@ manage=$(prefix) envdir /service/$(SITE)/env ./manage.py
 tests:
 	$(PYTHON) manage.py test --keep --fail
 
-$(JS_BUNDLE): editor.next/src/main.ts editor.next/src/naked.ts
+$(JS_BUNDLE): editor.next/src/main.ts editor.next/src/naked.ts editor.next/package-lock.json editor.next/package.json
 	cd editor.next && npm install && npm run build
 	cp -p editor.next/dist/assets/index*.js linotak/notes/static/notes/bundle.js
