@@ -1,10 +1,11 @@
 # Change log
 
-# develop
+## develop
 
 Added:
 
 - [New UI for filtering with a combination of tags](doc/posts/2026-12-21-tag-select.md)
+- [Handle img element with bogus width or height attribute](doc/posts/2026-10-03-img-tagz.md)  [#28]
 - [Add URL validation when fetching linked pages to mitigate SSRF risks.](doc/posts/2026-09-26-ssrf.md)
 - Added `doc` directory to contain a build log.
 - Use encoding specified in meta tag of HTML document when server does not
@@ -19,6 +20,7 @@ Changes:
 - Use `psycopg` 3.x instead of `psycopg2`
 
 [#52]: https://github.com/pdc/linotak/issues/52
+[#28]: https://github.com/pdc/linotak/issues/28
 
 ## 0.3.1 (2025-10-19)
 
