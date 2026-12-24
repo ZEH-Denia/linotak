@@ -317,7 +317,7 @@ class Series(models.Model):
     def domain(self):
         return f"{self.name}.{settings.NOTES_DOMAIN}"
 
-    def make_absolute_url(self, path):
+    def make_absolute_url(self, path="/") -> str:
         """Given a path (starting with a slash) return a complate URL."""
         scheme = "http" if settings.NOTES_DOMAIN_INSECURE else "https"
         return f"{scheme}://{self.domain}{path}"

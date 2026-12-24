@@ -73,11 +73,10 @@ class NoteFeedView(TaggedMixin, NotesMixin, BaseListView):
     def get_feed_url(self, view):
         tag_filter = self.tag_filter
         tags = tag_filter.unparse() if tag_filter else ""
-        path = reverse(
+        return self.reverse(
             "notes:%s" % view,
             kwargs={"tags": tags, "drafts": False, "page": 1},
         )
-        return "https://%s.%s%s" % (self.series.name, settings.NOTES_DOMAIN, path)
 
     def get_entry_id(self, entry):
         """Return an absolute URL that is permanent ID for this entry."""
@@ -105,7 +104,11 @@ class NoteFeedView(TaggedMixin, NotesMixin, BaseListView):
                 }
                 for tag in entry.tags.all()
             ],
-            "subjects": [{"href": subject.url} for subject in entry.subjects.all()],
+            "subjects": [
+                {"href": subject.url, "main_image": subject.main_image}
+                for subject in entry.subjects.all()
+            ],
+            "series": self.series,
         }
         return template.render(context, request)
 
@@ -128,7 +131,7 @@ class NoteFeedView(TaggedMixin, NotesMixin, BaseListView):
     def get_entry_link(self, entry, with_tags=True):
         """Link to the page for this entry."""
         tag_filter = self.tag_filter
-        path = reverse(
+        return self.reverse(
             "notes:detail",
             kwargs={
                 "tags": self.tag_filter.unparse() if with_tags and tag_filter else "",
@@ -136,7 +139,14 @@ class NoteFeedView(TaggedMixin, NotesMixin, BaseListView):
                 "pk": entry.pk,
             },
         )
-        return "https://%s.%s%s" % (self.series.name, settings.NOTES_DOMAIN, path)
+
+    def reverse(self, view_name: str, kwargs: dict) -> str:
+        path = reverse(view_name, kwargs=kwargs)
+        scheme = self.get_scheme()
+        return f"{scheme}://%s.%s%s" % (self.series.name, settings.NOTES_DOMAIN, path)
+
+    def get_scheme(self):
+        return "http" if settings.NOTES_DOMAIN_INSECURE else "https"
 
 
 def atom_datetime(d):

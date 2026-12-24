@@ -9,18 +9,13 @@ from unittest.mock import patch
 import responses
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.core.files.storage import FileSystemStorage
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from linotak.utils import create_data_url
-
-from ..matchers_for_mocks import DateTimeTimestampMatcher
-from . import models, signal_handlers, tasks  # For mocking
-from .models import (
+from .. import models, signal_handlers, tasks  # For mocking
+from ..models import (
     CannotSniff,
     Image,
-    Representation,
     _comb_imagemagick_verbose,
     _lab_from_imagemagick_verbose_bits,
     _sniff,
@@ -28,55 +23,8 @@ from .models import (
     sRGB_from_Lab,
     suffix_from_media_type,
 )
-from .size_spec import SizeSpec
-from .templatetags.image_representations import (
-    _image_longdesc_attr,
-    _image_representation,
-)
-
-# How we obtain real test files:
-data_dir = pathlib.Path(__file__).parent / "test-data"
-data_storage = FileSystemStorage(location=data_dir)
-
-
-class ImageTestMixin:
-
-    image = None
-
-    def tearDown(self):
-        if self.image and self.image.cached_data:
-            for rep in self.image.representations.all():
-                rep.content.delete()
-            self.image.cached_data.delete()
-
-    def given_image_with_data(self, file_name, sniffed=True, **kwargs):
-        self.data = (data_dir / file_name).read_bytes()
-        self.image = Image.objects.create(data_url="http://example.com/69", **kwargs)
-        self.image.cached_data.save("test.png", ContentFile(self.data))
-        if sniffed:
-            self.image.sniff(save=True)
-
-    def with_representation(self, file_name, **kwargs):
-        self.data = (data_dir / file_name).read_bytes()
-        self.representation = Representation.objects.create(image=self.image, **kwargs)
-        self.representation.content.save("r.png", ContentFile(self.data))
-
-    def given_downloadable_image(self, data=None, media_type="image/png", **kwargs):
-        self.data = (
-            data if data is not None else (data_dir / "234x123.png").read_bytes()
-        )
-        img_src = "http://example.com/2"
-        self.image = Image.objects.create(data_url=img_src, **kwargs)
-        responses.get(img_src, body=self.data, content_type=media_type)
-
-    def then_retrieved_and_sniffed(self, media_type="image/png", width=234, height=123):
-        self.assertEqual(self.image.media_type.split(";", 1)[0], media_type)
-        self.assertEqual(self.image.width, width)
-        self.assertEqual(self.image.height, height)
-        with self.image.cached_data.open() as f:
-            actual = f.read()
-        self.assertEqual(actual, self.data)
-        self.assertTrue(self.image.retrieved)
+from ..size_spec import SizeSpec
+from .mixins import ImageTestMixin
 
 
 class TestImageToJSON(TestCase):
@@ -175,7 +123,7 @@ class TestImageSniff(ImageTestMixin, TestCase):
     def create_image_with_data_from_file(self, file_name):
         """Create an image and remember to delete it."""
         self.image = Image.objects.create(data_url="https://example.org/1")
-        data = (data_dir / file_name).read_bytes()
+        data = (self.data_dir / file_name).read_bytes()
         self.image.cached_data.save("test_file", ContentFile(data), save=True)
         # Intentionally don’t give it a ‘.png’ extension.
         return self.image
@@ -319,7 +267,7 @@ class TestImageRetrieve(ImageTestMixin, TestCase):
 
     @responses.activate
     def test_gets_data_from_data_url(self):
-        self.data = (data_dir / "smol.gif").read_bytes()
+        self.data = (self.data_dir / "smol.gif").read_bytes()
         data_url = "data:image/gif;base64," + b64encode(self.data).decode("UTF-8")
         self.image = Image.objects.create(data_url=data_url)
 
@@ -343,98 +291,6 @@ class TestSuffixFromMediaType(TestCase):
         # Not that that makes any sense for an image …
         self.assertEqual(suffix_from_media_type("text/html"), ".html")
         self.assertEqual(suffix_from_media_type("text/html; charset=UTF-8"), ".html")
-
-
-class TestRetrieveImageDate(ImageTestMixin, TestCase):
-    @responses.activate
-    def test_retrieves_and_sniffs(self):
-        self.given_downloadable_image((data_dir / "234x123.png").read_bytes())
-
-        tasks.retrieve_image_data(self.image.pk, None)
-
-        self.image.refresh_from_db()
-        self.then_retrieved_and_sniffed()
-
-    @responses.activate
-    def test_retrieves_and_deletes_if_small(self):
-        self.given_downloadable_image((data_dir / "im-32sq.png").read_bytes())
-
-        tasks.retrieve_image_data(self.image.pk, None)
-
-        self.assertFalse(Image.objects.filter(pk=self.image.pk).exists())
-
-
-class TestSniffImageDataTask(ImageTestMixin, TestCase):
-    def test_sniffs_and_saves(self):
-        self.given_image_with_data("234x123.png", sniffed=False)
-
-        tasks.sniff_image_data(self.image.pk)
-
-        # Check it has been sniffed and saved, and has not, for example,
-        # raised an exception because of a signature change.
-        self.image.refresh_from_db()
-        self.assertEqual((self.image.width, self.image.height), (234, 123))
-
-    def test_sniffs_and_deletes_if_small(self):
-        self.given_image_with_data("im-32sq.png", sniffed=False)
-
-        tasks.sniff_image_data(self.image.pk)
-
-        # Check image has been deleted.
-        self.assertFalse(Image.objects.filter(pk=self.image.pk).exists())
-
-
-@override_settings(IMAGES_FETCH_DATA=True)
-class TestSignalHandler(TransactionTestCase):
-    # Note this class uses a different superclass so that on_commit hooks are called.
-
-    # The retireval of image data is suppressed during testing,
-    # so in these tests we need to explictly enable it.
-
-    def test_queues_retrieve_when_image_created(self):
-        """Test signal handler queues retrieve when image created."""
-        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
-            self.image = Image.objects.create(data_url="https://example.com/1")
-
-        retrieve_image_data.s.assert_called_with(
-            self.image.pk, if_not_retrieved_since=None
-        )
-        retrieve_image_data.s.return_value.delay.assert_called_with()  # from on_commit
-
-    def test_doesnt_queue_retrieve_when_retrieved_is_set(self):
-        """Test signal handler doesnt queue retrieve when retrieved is set."""
-        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
-            self.image = Image.objects.create(
-                data_url="https://example.com/1", retrieved=timezone.now()
-            )
-
-        self.assertFalse(retrieve_image_data.s.called)
-
-    def test_doesnt_queue_retrieve_when_size_knwn_to_be_too_small(self):
-        """Test signal handler doesnt queue retrieve when retrieved is set."""
-        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
-            self.image = Image.objects.create(
-                data_url="https://example.com/1", width=32, height=32
-            )
-
-        self.assertFalse(retrieve_image_data.s.called)
-
-
-@override_settings(IMAGES_FETCH_DATA=True)
-class TestImageQueueRetrieveData(TransactionTestCase):
-    def test_sends_timestamp_from_retrieved(self):
-        """Test signal handler queues retrieve when image created."""
-        image = Image.objects.create(
-            data_url="https://example.com/1", retrieved=timezone.now()
-        )
-
-        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
-            image.queue_retrieve_data()
-
-        retrieve_image_data.s.assert_called_with(
-            image.pk, if_not_retrieved_since=DateTimeTimestampMatcher(image.retrieved)
-        )
-        retrieve_image_data.s.return_value.delay.assert_called_with()  # from on_commit
 
 
 class TestImageCreateSquareRepresentation(ImageTestMixin, TestCase):
@@ -527,7 +383,7 @@ class TestImageCreateSquareRepresentation(ImageTestMixin, TestCase):
         self.assertEqual(actual_height, height)
 
     def assert_same_data_as_file(self, rep, file_name):
-        expected = (data_dir / file_name).read_bytes()
+        expected = (self.data_dir / file_name).read_bytes()
         with rep.content.open() as f:
             actual = f.read()
         self.assertEqual(
@@ -535,7 +391,7 @@ class TestImageCreateSquareRepresentation(ImageTestMixin, TestCase):
         )
 
     def assert_same_PNG_as_file(self, rep, file_name):
-        expected = (data_dir / file_name).read_bytes()
+        expected = (self.data_dir / file_name).read_bytes()
         with rep.content.open() as f:
             actual = f.read()
         self.assert_same_PNG_data(actual, expected)
@@ -744,78 +600,6 @@ class TestImageWantsSize(TestCase):
         queue_retrieve_data.assert_called_with()
 
 
-class TestImageRepresentationTag(TestCase):
-
-    def test_given_svg_generates_svg(self):
-        image = Image.objects.create(
-            data_url="http://example.com/foo.svg", media_type="image/svg+xml"
-        )
-        size_spec = SizeSpec(1000, 500)
-
-        result = _image_representation(image, size_spec)
-
-        self.assertEqual(
-            result,
-            '<svg width="1000px" height="500px" viewBox="0 0 1000 500">'
-            '<image width="1000" height="500" xlink:href="http://example.com/foo.svg"/>'
-            "</svg>",
-        )
-
-    def test_skrinks_to_fit_svg_if_size_known(self):
-        image = Image.objects.create(
-            data_url="http://example.com/foo.svg",
-            media_type="image/svg+xml",
-            width=600,
-            height=400,
-        )
-        size_spec = SizeSpec(300, 300)
-
-        result = _image_representation(image, size_spec)
-
-        self.assertEqual(
-            result,
-            '<svg width="300px" height="200px" viewBox="0 0 300 200">'
-            '<image width="300" height="200" xlink:href="http://example.com/foo.svg"/>'
-            "</svg>",
-        )
-
-    def test_scales_up_svg(self):
-        image = Image.objects.create(
-            data_url="http://example.com/foo.svg",
-            media_type="image/svg+xml",
-            width=600,
-            height=400,
-        )
-        size_spec = SizeSpec(900, 900)
-
-        result = _image_representation(image, size_spec)
-
-        self.assertEqual(
-            result,
-            '<svg width="900px" height="600px" viewBox="0 0 900 600">'
-            '<image width="900" height="600" xlink:href="http://example.com/foo.svg"/>'
-            "</svg>",
-        )
-
-    def test_slices_if_cropped(self):
-        image = Image.objects.create(
-            data_url="http://example.com/foo.svg",
-            media_type="image/svg+xml",
-            width=600,
-            height=400,
-        )
-        size_spec = SizeSpec.of_square(600)
-
-        result = _image_representation(image, size_spec)
-
-        self.assertEqual(
-            result,
-            '<svg width="600px" height="600px" viewBox="0 0 900 600" preserveAspectRatio="xMidYMid slice">'
-            '<image width="900" height="600" xlink:href="http://example.com/foo.svg"/>'
-            "</svg>",
-        )
-
-
 # identify -colorspace Lab -verbose linotak/images/test-data/234x123.png
 sample_verbose = b"""Image: linotak/images/test-data/234x123.png
   Format: PNG (Portable Network Graphics)
@@ -997,58 +781,3 @@ class TestExtractStats(TestCase):
         self.assertAlmostEqual(r, 213, 3)
         self.assertAlmostEqual(g, 124, 3)
         self.assertAlmostEqual(b, 217, 3)
-
-
-class TestImageLongdescAttr(ImageTestMixin, TestCase):
-    def test_no_descfription_means_no_longdesc_attr(self):
-        self.given_image_with_data("37x57.jpeg")
-
-        self.assertFalse(_image_longdesc_attr(self.image))
-
-    def test_converts_description_to_url(self):
-        self.given_image_with_data("37x57.jpeg", description="Text of description.")
-
-        self.assertRegex(
-            _image_longdesc_attr(self.image),
-            r"^data:text/html;charset=UTF-8,.*Text%20of%20description\..*",
-        )
-
-
-class TestDataURL(TestCase):
-    def test_url_encodes_text_by_default(self):
-        result = create_data_url("text/html;charset=UTF-8", "Hello, world!")
-
-        self.assertEqual(result, "data:text/html;charset=UTF-8,Hello%2C%20world%21")
-
-    def test_base64_encodes_bytes_by_default(self):
-        result = create_data_url("text/html;charset=UTF-8", b"Hello, World!")
-
-        self.assertEqual(
-            result, "data:text/html;charset=UTF-8;base64,SGVsbG8sIFdvcmxkIQ=="
-        )
-
-    def test_can_base64_encode_text(self):
-        result = create_data_url(
-            "text/plain;charset=UTF-8", "ハローワールド！", base64=True
-        )
-
-        self.assertEqual(
-            result,
-            "data:text/plain;charset=UTF-8;base64,44OP44Ot44O844Ov44O844Or44OJ77yB",
-        )
-
-    def test_can_url_encode_bytes_i_guess(self):
-        # When we supply a bytes value but specify it not be base64-encoded …
-        result = create_data_url(
-            "text/plain;charset=UTF-8", "ハローワールド！".encode("UTF-8"), base64=False
-        )
-
-        # Then the result is the same as encoding the decoded text.
-        expected = create_data_url("text/plain;charset=UTF-8", "ハローワールド！")
-        self.assertEqual(result, expected)
-
-    def test_can_reformat_content_type_attributes(self):
-        # When the content type contains spaces or quotes …
-        result = create_data_url('text/html; charset="UTF-8"', "foo")
-
-        self.assertEqual(result, "data:text/html;charset=UTF-8,foo")

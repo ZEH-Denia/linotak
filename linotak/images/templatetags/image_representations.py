@@ -3,6 +3,7 @@
 from django import template
 
 from linotak.images.models import Image
+from linotak.images.templatetags.url_resolver import resolve_url
 from linotak.utils import create_data_url
 
 from ..size_spec import SizeSpec
@@ -11,9 +12,10 @@ register = template.Library()
 
 
 IMAGE_TEMPLATE = template.Template("""{% spaceless %}
+    {% load url_resolver %}
     {% if image.placeholder %}<div style="background: {{ image.placeholder }}">{% endif %}
     {% if representation %}
-        <img {% if image.with_id %}id="{{ image.with_id }}" {% endif %}src="{{ representation.content.url }}"
+        <img {% if image.with_id %}id="{{ image.with_id }}" {% endif %}src="{{ representation.content.url | resolve_url:base_url }}"
             {% if srcset %}srcset="{{srcset}}" sizes="{{sizes}}"
             {% endif %}{% if image.with_class %}class="{{ image.with_class }}" {% endif %}width="{{ representation.width }}" height="{{ representation.height }}" alt=""
             aria-label="thumbnail"{% if longdesc %}longdesc="{{ longdesc }}"{% endif %}>
@@ -57,7 +59,18 @@ def representation(value, arg):
     return _image_representation(value, SizeSpec.parse(arg))
 
 
-def _image_representation(image: Image, spec: SizeSpec) -> str:
+@register.simple_tag(takes_context=True)
+def image_representation(
+    context,
+    image,
+    size_spec,
+    with_host=False,
+):
+    base_url = context.get("series").make_absolute_url() if with_host else None
+    return _image_representation(image, SizeSpec.parse(size_spec), base_url=base_url)
+
+
+def _image_representation(image: Image, spec: SizeSpec, base_url=None) -> str:
     if image and image.media_type in ("image/svg+xml", "image/svg"):
         if image.width and image.height:
             scaled, cropped = spec.scale_and_crop_to_match(
@@ -92,16 +105,20 @@ def _image_representation(image: Image, spec: SizeSpec) -> str:
         key=lambda r: r.width,
     )
     srcset_needed = representations and len(representations) > 1
+    srcset_value = (
+        ", ".join(
+            "%s %dw" % (resolve_url(r.content.url, base_url), r.width)
+            for r in representations
+        )
+        if srcset_needed
+        else None
+    )
     context = template.Context(
         {
             "image": image,
             "representations": representations,
             "representation": representations and representations[0],
-            "srcset": (
-                ", ".join("%s %dw" % (r.content.url, r.width) for r in representations)
-                if srcset_needed
-                else None
-            ),
+            "srcset": srcset_value,
             "sizes": (
                 "@media (max-width: %dpx) 100vh, %dpx"
                 % (representations[0].width, representations[0].width)
@@ -109,6 +126,7 @@ def _image_representation(image: Image, spec: SizeSpec) -> str:
                 else None
             ),
             "longdesc": image and _image_longdesc_attr(image),
+            "base_url": base_url,
         }
     )
     return IMAGE_TEMPLATE.render(context)

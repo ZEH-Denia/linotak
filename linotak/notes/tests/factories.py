@@ -106,3 +106,11 @@ class LocatorFactory(factory.django.DjangoModelFactory):
         if extracted:
             self.via = extracted
             self.save()
+
+    @factory.post_generation
+    def images(self, create, extracted, **kwargs):
+        if not create:
+            return
+        if extracted:
+            self.images.set(extracted)
+            self.save()

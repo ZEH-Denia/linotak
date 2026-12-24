@@ -1,0 +1,104 @@
+from unittest.mock import patch
+
+import responses
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+
+from ...matchers_for_mocks import DateTimeTimestampMatcher
+from .. import tasks  # For mocking
+from ..models import (
+    Image,
+)
+from .mixins import ImageTestMixin
+
+
+class TestRetrieveImageDate(ImageTestMixin, TestCase):
+    @responses.activate
+    def test_retrieves_and_sniffs(self):
+        self.given_downloadable_image()
+
+        tasks.retrieve_image_data(self.image.pk, None)
+
+        self.image.refresh_from_db()
+        self.then_retrieved_and_sniffed()
+
+    @responses.activate
+    def test_retrieves_and_deletes_if_small(self):
+        self.given_downloadable_image((self.data_dir / "im-32sq.png").read_bytes())
+
+        tasks.retrieve_image_data(self.image.pk, None)
+
+        self.assertFalse(Image.objects.filter(pk=self.image.pk).exists())
+
+
+class TestSniffImageDataTask(ImageTestMixin, TestCase):
+    def test_sniffs_and_saves(self):
+        self.given_image_with_data("234x123.png", sniffed=False)
+
+        tasks.sniff_image_data(self.image.pk)
+
+        # Check it has been sniffed and saved, and has not, for example,
+        # raised an exception because of a signature change.
+        self.image.refresh_from_db()
+        self.assertEqual((self.image.width, self.image.height), (234, 123))
+
+    def test_sniffs_and_deletes_if_small(self):
+        self.given_image_with_data("im-32sq.png", sniffed=False)
+
+        tasks.sniff_image_data(self.image.pk)
+
+        # Check image has been deleted.
+        self.assertFalse(Image.objects.filter(pk=self.image.pk).exists())
+
+
+@override_settings(IMAGES_FETCH_DATA=True)
+class TestSignalHandler(TransactionTestCase):
+    # Note this class uses a different superclass so that on_commit hooks are called.
+
+    # The retireval of image data is suppressed during testing,
+    # so in these tests we need to explictly enable it.
+
+    def test_queues_retrieve_when_image_created(self):
+        """Test signal handler queues retrieve when image created."""
+        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
+            self.image = Image.objects.create(data_url="https://example.com/1")
+
+        retrieve_image_data.s.assert_called_with(
+            self.image.pk, if_not_retrieved_since=None
+        )
+        retrieve_image_data.s.return_value.delay.assert_called_with()  # from on_commit
+
+    def test_doesnt_queue_retrieve_when_retrieved_is_set(self):
+        """Test signal handler doesnt queue retrieve when retrieved is set."""
+        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
+            self.image = Image.objects.create(
+                data_url="https://example.com/1", retrieved=timezone.now()
+            )
+
+        self.assertFalse(retrieve_image_data.s.called)
+
+    def test_doesnt_queue_retrieve_when_size_knwn_to_be_too_small(self):
+        """Test signal handler doesnt queue retrieve when retrieved is set."""
+        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
+            self.image = Image.objects.create(
+                data_url="https://example.com/1", width=32, height=32
+            )
+
+        self.assertFalse(retrieve_image_data.s.called)
+
+
+@override_settings(IMAGES_FETCH_DATA=True)
+class TestImageQueueRetrieveData(TransactionTestCase):
+    def test_sends_timestamp_from_retrieved(self):
+        """Test signal handler queues retrieve when image created."""
+        image = Image.objects.create(
+            data_url="https://example.com/1", retrieved=timezone.now()
+        )
+
+        with patch.object(tasks, "retrieve_image_data") as retrieve_image_data:
+            image.queue_retrieve_data()
+
+        retrieve_image_data.s.assert_called_with(
+            image.pk, if_not_retrieved_since=DateTimeTimestampMatcher(image.retrieved)
+        )
+        retrieve_image_data.s.return_value.delay.assert_called_with()  # from on_commit

@@ -8,6 +8,8 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils.timezone import now
 
+from linotak.images.tests.mixins import ImageTestMixin
+
 from ...images.models import Image, Representation
 from ..models import Locator, LocatorImage, Tag
 from ..tag_filter import TagFilter
@@ -182,19 +184,21 @@ class TestNoteListView(TestCase):
 
 
 @override_settings(NOTES_DOMAIN="example.com", ALLOWED_HOSTS=[".example.com"])
-class TestNoteFeedView(TestCase):
+class TestNoteFeedView(ImageTestMixin, TestCase):
     """Tests for comformance to
 
     https://tools.ietf.org/html/rfc4287 – The Atom Syndication Format
-    https://tools.ietf.org/html/rfc5005 -  Feed Paging and Archiving
+    https://tools.ietf.org/html/rfc5005 - Feed Paging and Archiving
 
     """
-
-    maxDiff = 10_000
 
     def test_fitered_by_tag_if_specified(self):
         series = SeriesFactory.create(name="alpha", title="Series Title")
         author = PersonFactory.create(native_name="Alice de Winter")
+        self.given_image_with_data("1200x600.png")
+        self.with_representation("1200x600.png", width=1200, height=600)
+        self.with_representation("800x400.png", width=800, height=400)
+
         latest = datetime(2019, 2, 21, 22, 19, 45, 0, tzinfo=timezone.utc)
         NoteFactory.create(
             series=series,
@@ -217,7 +221,11 @@ class TestNoteFeedView(TestCase):
             pk=9,
             tags=["qux", "foo", "bar"],
             text="Note 3 text",
-            subjects=[LocatorFactory.create(url="https://other.example/blah.html")],
+            subjects=[
+                LocatorFactory.create(
+                    url="https://other.example/blah.html", images=[self.image]
+                )
+            ],
             published=latest - timedelta(days=2),
         )
 
@@ -263,6 +271,10 @@ sample_feed = """<?xml version="1.0" encoding="UTF-8"?>
             <name>Alice de Winter</name>
         </author>
         <content type="html">&lt;div&gt;
+          &lt;div style="background: #78E5F3"&gt;&lt;img src="https://alpha.example.com/i/800x400.png"
+            srcset="https://alpha.example.com/i/800x400.png 800w, https://alpha.example.com/i/1200x600.png 1200w" sizes="@media (max-width: 800px) 100vh, 800px"
+            width="800" height="400" alt=""
+            aria-label="thumbnail"&gt;&lt;/div&gt;
     &lt;p&gt;
         Note 3 text
     &lt;/p&gt;

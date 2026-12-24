@@ -1,12 +1,13 @@
-<div>
+{% load image_representations %}<div>{% for locator in subjects %}
+    {% image_representation locator.main_image "400x400 min 2:3 max 16:9" with_host=True %}{% endfor %}
     <p>
         {{text}}
     </p>{% if tags %}
     <div style="margin-top: 0.5lh">{% for tag in tags %}
         <a href="{{ tag.href }}">#{{ tag.camel_case }}</a>{% endfor %}
     </div>{% endif %}{% if subjects %}
-    <div style="margin-top: 1lh">{% for subject in subjects %}{% if not forloop.first %}
+    <div style="margin-top: 1lh">{% for locator in subjects %}{% if not forloop.first %}
         <br/>{% endif %}
-        <a href="{{ subject.href }}">{{ subject.href }}</a>{% endfor %}
+        <a href="{{ locator.href }}">{{ locator.href }}</a>{% endfor %}
     </div>{% endif %}
 </div>
